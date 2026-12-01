@@ -2,12 +2,21 @@ source("aumvc/input_validation.R")
 source("aumvc/level_set.R")
 source("aumvc/aumvc.R")
 
-python <- Sys.which("python3")
-if (!nzchar(python)) python <- Sys.which("python")
-if (!nzchar(python)) stop("Python was not found.", call. = FALSE)
+venv <- ".venv"
+python <- if (.Platform$OS.type == "windows") {
+  file.path(venv, "Scripts", "python.exe")
+} else {
+  file.path(venv, "bin", "python")
+}
+if (!file.exists(file.path(venv, "pyvenv.cfg")) || !file.exists(python)) {
+  stop("Create .venv and install requirements.txt first (see Aim 1 README).",
+       call. = FALSE)
+}
 
 version_command <- paste(
   "import importlib.metadata;",
+  "import numpy;",
+  "from emmv import mass_volume;",
   "print(importlib.metadata.version('emmv'))"
 )
 version <- suppressWarnings(system2(
@@ -18,23 +27,16 @@ version <- suppressWarnings(system2(
 ))
 status <- attr(version, "status")
 if (is.null(status)) status <- 0L
-version <- if (status == 0L) trimws(tail(version, 1L)) else NA_character_
-
-if (is.na(version) || version != "0.0.4") {
-  status <- system2(
-    python,
-    c("-m", "pip", "install", "--upgrade", "emmv==0.0.4")
-  )
-  if (status != 0L) stop("Could not install emmv==0.0.4.", call. = FALSE)
+if (status != 0L || length(version) == 0L) {
+  stop(paste0("Python validation dependencies could not be loaded. ",
+              "Install requirements.txt in .venv.\n",
+              paste(version, collapse = "\n")), call. = FALSE)
 }
-
-version <- system2(
-  python,
-  c("-c", shQuote(version_command)),
-  stdout = TRUE
-)
 version <- trimws(tail(version, 1L))
-if (version != "0.0.4") stop("emmv 0.0.4 is required.", call. = FALSE)
+if (version != "0.0.4") {
+  stop("emmv 0.0.4 is required. Install requirements.txt in .venv.",
+       call. = FALSE)
+}
 
 alpha_grid <- seq(0.9, 0.999, by = 0.0001)
 n_reference <- 100000L
