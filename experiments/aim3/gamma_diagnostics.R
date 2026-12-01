@@ -1,20 +1,3 @@
-# Aim 3: targeted gamma diagnostics for the existing interpretation.
-# The output consists only of CSV measurements read by aim3_figures.py.
-# NO level-set or MV-curve images are generated here: the original thesis
-# already contains representative examples.
-#
-# Pilot (two real datasets, two embeddings, one run):
-#   Rscript experiments/aim3/gamma_diagnostics.R
-#
-# Complete widened-grid check, only when needed for the exclusion analysis:
-#   AIM3_DIAG_RUNS=10 AIM3_DIAG_GRID=widened \
-#   AIM3_DIAG_DATASETS=ecg5000,shuttle,fashion_mnist,synthetic \
-#   AIM3_DIAG_REPS=ambient,goix_subsampling,mds,isomap \
-#   Rscript experiments/aim3/gamma_diagnostics.R
-#
-# The baseline original-grid and widened-grid results are read directly by
-# aim3_figures.py and are NOT rerun by default. Additional grids can be run
-# explicitly if their candidate-level exclusion diagnostics are needed.
 
 source("experiments/aim3/real_experiment.R")
 source("experiments/aim3/synthetic_experiment.R")
@@ -38,13 +21,11 @@ reps <- parse_list("AIM3_DIAG_REPS", "mds,isomap")
 if (any(!datasets %in% c("synthetic", "ecg5000", "fashion_mnist", "shuttle"))) stop("Invalid dataset")
 if (any(!reps %in% c("ambient", "goix_subsampling", "mds", "isomap"))) stop("Invalid representation")
 
-out <- file.path(root, "interpretation", "diagnostics", grid_name)
+out <- Sys.getenv("AIM3_DIAG_OUTPUT", file.path(root, "interpretation", "diagnostics", grid_name))
 dir.create(out, recursive=TRUE, showWarnings=FALSE)
-# Avoid showing stale gamma choices if a new diagnostic run is interrupted.
 previous_choices <- file.path(out, "gamma_choices.csv")
 if (file.exists(previous_choices)) file.remove(previous_choices)
 
-# A: direct tests of the EXACT original R pair-ranking function.
 check_sign_convention <- function() {
   test_settings <- AIM3_SETTINGS
   g <- test_settings$bandwidth$gamma_scales
@@ -92,8 +73,6 @@ is_score_good <- function(mv, ref_scores, eval_scores, label_scores) {
       !extras[["reference_constant"]] && !extras[["evaluation_constant"]]))
 }
 
-# Independent evaluation points set the normality threshold, NOT detector training points.
-# The train-based MV curve below is a diagnostic counterfactual, not AUMVC tuning.
 all_candidate <- list(); all_mass <- list(); all_include <- list()
 all_rank <- list(); all_box <- list(); all_dups <- list()
 append_record <- function(collection, row) {
@@ -132,9 +111,6 @@ training_neighbours <- function(item, dataset,case_id,run,representation) {
      median_rms_distance=median(distances))
 }
 
-# We deliberately do not render any new level-set slices here. The existing
-# matching Shuttle-Isomap MV and level-set figures remain the thesis examples.
-# Reference-box bounds are recorded below to annotate those figures.
 
 run_single <- function(ds, case_id, run, rep, item, p, eval_labels, label_labels, seed) {
   reference <- make_experiment_reference(item$reference,seed,settings)
@@ -175,8 +151,6 @@ run_single <- function(ds, case_id, run, rep, item, p, eval_labels, label_labels
   }
 }
 
-# Goix uses 50 different boxes; record its aggregate eligibility and individual
-# subset failures. No single inverted/embedded Goix level set exists.
 run_goix <- function(ds,case_id,run,p,seed) {
   subsets <- goix_subsets(ncol(p$train),seed,settings$goix_subsampling)
   values <- matrix(NA_real_,nrow=length(subsets),ncol=length(scales))
@@ -270,7 +244,6 @@ for(run in seq_len(runs)) {
       }
     }
   }
-  # Checkpoint after every run so a long experiment does not lose all results.
   write_rows(all_candidate,"gamma_candidate_diagnostics.csv")
   write_rows(all_mass,"mass_profiles.csv")
   write_rows(all_include,"anomaly_inclusion.csv")
@@ -279,12 +252,9 @@ for(run in seq_len(runs)) {
   write_rows(all_dups,"duplicate_checks.csv")
 }
 
-# Critical: keep separate synthetic generator cases within each run.
 all <- do.call(rbind,all_candidate)
 bycase <- split(all,interaction(all$dataset,all$case_id,all$run,all$representation,drop=TRUE))
 selected <- lapply(bycase,function(h) {
-  # Candidates excluded for MC failures, full box, collapsed thresholds, and
-  # near-constant scores. No anomaly labels enter the exclusion decision.
   ok <- !is.na(h$valid) & as.logical(h$valid) & is.finite(h$aumvc)
   n <- sum(ok)
   choice <- NA_real_

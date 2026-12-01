@@ -2,8 +2,6 @@ source("experiments/aim3/synthetic_experiment.R")
 source("experiments/aim3/real_experiment.R")
 
 SCAN_SETTINGS <- AIM3_SETTINGS
-# Override the old three-gamma scan without touching Aim 3 defaults.
-# For the requested real scan use SCAN_GAMMAS="0.25,0.5,1,2,4".
 scan_csv_values <- function(env, default) {
   value <- Sys.getenv(env, default)
   trimws(strsplit(value, ",", fixed = TRUE)[[1L]])
@@ -147,7 +145,6 @@ scan_real_case <- function(dataset, index, run, loaded, registry, settings) {
     intrinsic_dim = NA_integer_, snr = NA_real_, sample_size = nrow(sampled$x),
     original_dim = ncol(sampled$x), stringsAsFactors = FALSE
   )
-  # Professor's real-data scan is MDS only; do not fit unused ambient candidates.
   scan_one_case(case, seed + 50000L, dimensions, current, metadata,
                 include_ambient = FALSE)
 }

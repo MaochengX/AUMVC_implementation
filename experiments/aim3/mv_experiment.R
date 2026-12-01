@@ -63,8 +63,13 @@ plot_level_slices <- function(case) {
            pch = ifelse(case$eval_labels == 1L, 4L, 1L),
            col = ifelse(case$eval_labels == 1L, "#D55E00", "gray35"), cex = 0.48)
   }
-  mtext(sprintf("%s, %s", case$dataset, case$representation),
-        outer = TRUE, line = 0.4, cex = 0.95)
+  fixed <- apply(case$train, 2L, median)[-(1:2)]
+  label <- if (length(fixed) == 3L)
+    paste(sprintf("z%d=%.3f", 3:5, fixed), collapse = ", ")
+  else paste(length(fixed), "coordinates fixed at training medians")
+  mtext(sprintf("%s / %s: 2D slice; %s", case$dataset,
+                case$representation, label),
+        outer = TRUE, line = 0.4, cex = 0.80)
 }
 
 mv_exp_flags <- function(mv, reference_scores) {
@@ -366,6 +371,15 @@ run_mv_experiment <- function(runs = MV_EXP_RUNS,
     }
   }, finally = grDevices::dev.off())
   if (length(slices)) {
+    metadata <- do.call(rbind, lapply(slices, function(s) {
+      center <- apply(s$train, 2L, median)
+      data.frame(dataset = s$dataset, run = s$run,
+                 representation = s$representation,
+                 plotted_coordinates = "1,2",
+                 fixed_coordinates = paste(sprintf("%d=%.6f", seq.int(3L, length(center)),
+                                                    center[-(1:2)]), collapse = "; "))
+    }))
+    utils::write.csv(metadata, file.path(output, "level_slice_settings.csv"), row.names = FALSE)
     grDevices::pdf(file.path(output, "level_set_slices.pdf"), width = 11, height = 5.5)
     tryCatch(for (case in slices) plot_level_slices(case),
              finally = grDevices::dev.off())

@@ -122,14 +122,15 @@ reproduction_predict <- function(fitted, x) {
 }
 
 reproduction_tune <- function(x, sigmas, splits, reference, masses, nu,
-                              solver_tolerance) {
+                              solver_tolerance,
+                              calibration_tolerance = REPRODUCTION_SETTINGS$boston_calibration_tolerance) {
   all_masses <- sort(unique(c(masses, 0.90, 0.95)))
   index <- match(masses, all_masses)
   rows <- lapply(seq_along(sigmas), function(i) {
     fitted <- reproduction_fit(x, sigmas[i], splits, reference$points,
                                all_masses, nu, solver_tolerance = solver_tolerance)
     valid <- is.finite(fitted$calibration_max_error) &&
-      fitted$calibration_max_error <= 0.02 &&
+      fitted$calibration_max_error <= calibration_tolerance &&
       !fitted$threshold_collapsed && !fitted$reference_collapsed && !fitted$full_box
     data.frame(
       sigma = sigmas[i], gamma = fitted$gamma,
@@ -145,7 +146,10 @@ reproduction_tune <- function(x, sigmas, splits, reference, masses, nu,
   })
   table <- do.call(rbind, rows)
   if (any(!is.finite(table$mv_area))) stop("Nonfinite MV area.")
-  chosen <- which.min(table$mv_area)
+  eligible <- which(!is.na(table$valid_calibration) & table$valid_calibration &
+                    is.finite(table$mv_area))
+  if (!length(eligible)) stop("No valid calibrated bandwidth candidate.", call. = FALSE)
+  chosen <- eligible[which.min(table$mv_area[eligible])]
   table$selected <- seq_len(nrow(table)) == chosen
   selected <- reproduction_fit(x, sigmas[chosen], splits, reference$points,
                                all_masses, nu, keep_models = TRUE,

@@ -1,0 +1,17 @@
+"dataset","representation","n_cases","n_runs","n_selected","n_no_choice","gamma_0.015625","gamma_0.25","gamma_1","gamma_4","gamma_64"
+"ecg5000","ambient",50,50,0,50,0,0,0,0,0
+"ecg5000","goix_subsampling",50,50,14,36,0,0,4,24,0
+"ecg5000","isomap",50,50,44,6,0,0,2,86,0
+"ecg5000","mds",50,50,45,5,0,0,2,88,0
+"fashion_mnist","ambient",50,50,0,50,0,0,0,0,0
+"fashion_mnist","goix_subsampling",50,50,5,45,0,0,0,10,0
+"fashion_mnist","isomap",50,50,35,15,2,0,2,66,0
+"fashion_mnist","mds",50,50,49,1,0,0,0,98,0
+"shuttle","ambient",50,50,21,29,0,6,10,26,0
+"shuttle","goix_subsampling",50,50,11,39,0,2,0,20,0
+"shuttle","isomap",50,50,18,32,0,2,10,20,4
+"shuttle","mds",50,50,19,31,2,2,4,26,4
+"synthetic","ambient",100,50,0,100,0,0,0,0,0
+"synthetic","goix_subsampling",100,50,60,40,0,0,9,51,0
+"synthetic","isomap",100,50,99,1,5,1,5,88,0
+"synthetic","mds",100,50,99,1,3,1,8,86,1

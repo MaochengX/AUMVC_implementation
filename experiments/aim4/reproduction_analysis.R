@@ -11,8 +11,10 @@ analyze_reproduction <- function(root = AIM4_REPRODUCTION_ROOT) {
         anyDuplicated(values$sigma) || sum(values$selected) != 1L) {
       stop("Invalid reproduction results for ", study)
     }
-    ranked <- values[order(values$mv_area, values$sigma), , drop = FALSE]
-    if (!isTRUE(ranked$selected[1L])) stop("Selection does not minimize MV area: ", study)
+    ranked <- values[values$valid_calibration & is.finite(values$mv_area), , drop = FALSE]
+    if (!nrow(ranked)) stop("No valid calibrated candidates: ", study)
+    ranked <- ranked[order(ranked$mv_area, ranked$sigma), , drop = FALSE]
+    if (!isTRUE(ranked$selected[1L])) stop("Selected bandwidth is not the minimum among valid candidates: ", study)
     top <- head(ranked, 3L)
 
     if (study == "boston") {

@@ -72,6 +72,7 @@ prepare_aim4b_case <- function(dataset, run, loaded, registry, settings) {
   c(list(dataset = dataset, run = run, seed = seed,
          original_dim = ncol(sampled$x), embedding_dim = dimension,
          n_train = length(split$detector_train),
+         train_labels = labels[split$detector_train],
          n_validation = length(split$validation), n_test = length(split$test),
          validation_labels = labels[split$validation],
          test_labels = labels[split$test], reference_mc = reference), data)

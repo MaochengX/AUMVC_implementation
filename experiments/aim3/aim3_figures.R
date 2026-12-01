@@ -35,16 +35,27 @@ draw_bars <- function(labels, series, main='',ylab='',ylim=NULL,fmt='%.1f',
 spec <- function(name,color,values) list(name=name,color=color,values=values)
 
 header <- function(title,leg=NULL,colors=NULL,cex=1.0) {
-  par(mar=c(0,0,0,0));plot.new();plot.window(c(0,1),c(0,1))
-  text(.5,.74,title,cex=cex)
-  if(!is.null(leg)) legend('center',legend=leg,fill=colors,horiz=TRUE,
-                           bty='n',cex=.8,x.intersp=.65,y.intersp=.65)
+  par(mar=c(0,0,0,0));plot.new()
+  plot.window(c(0,1),c(0,1),xaxs='i',yaxs='i')
+  base_size <- par('ps') * par('cex')
+  title_cex <- min(9*cex/base_size, .94/max(strwidth(title,cex=1),.Machine$double.eps))
+  text(.5,if(is.null(leg)) .5 else .77,title,cex=title_cex,font=1)
+  if(!is.null(leg)) {
+    legend_cex <- 8/base_size
+    dims <- legend(.5,.27,legend=leg,fill=colors,horiz=TRUE,xjust=.5,yjust=.5,
+      bty='n',cex=legend_cex,x.intersp=.65,y.intersp=.65,plot=FALSE)
+    if(dims$rect$w>.94) legend_cex <- legend_cex*.94/dims$rect$w
+    legend(.5,.27,legend=leg,fill=colors,horiz=TRUE,xjust=.5,yjust=.5,
+      bty='n',cex=legend_cex,x.intersp=.65,y.intersp=.65)
+  }
 }
 
 layout_panels <- function(nrow,ncol,title,leg=NULL,colors=NULL,height=0.52) {
   head <- matrix(1L,nrow=1,ncol=ncol)
   content <- matrix(seq_len(nrow*ncol)+1L,nrow=nrow,ncol=ncol,byrow=TRUE)
-  layout(rbind(head,content),heights=c(height,rep(4,nrow)))
+  header_inches <- max(if(is.null(leg)) .30 else .56,
+                       dev.size('in')[2]*height/(height+4*nrow))
+  layout(rbind(head,content),heights=c(lcm(2.54*header_inches),rep(1,nrow)))
   header(title,leg,colors)
   par(mar=c(4.3,4.5,2.2,.8),las=1)
 }
@@ -134,25 +145,30 @@ KEEP_FIGURES <- c(
   'gamma_profile_shuttle',
   'gamma_thresholds_volumes',
   'gamma4_choice_only',
+  'gamma_profile_real_opposing',
+  'gamma_choice_current_flag',
   'gamma_choice_original_grid',
   '1g_regret_default_random',
   '1f_real_mds_scan'
 )
 
-KEEP_TABLES <- c('synthetic_candidate_reliability','widened_selection_archived_screen','anomaly_score_rank_comparison')
+KEEP_TABLES <- c('synthetic_candidate_reliability','widened_selection_archived_screen','anomaly_score_rank_comparison',
+ 'gamma64_current_flag','gamma_selection_current_flag','reference_box_bounds',
+ 'shuttle_reference_box_scan')
 
 FIGURE_TITLES <- c(
  synthetic_low_hit='Low-Hit Mass Levels (%)',
  synthetic_pair_agreement='Synthetic Pairwise Ranking Agreement (%)',
  intrinsic_dimension_agreement='Pairwise Agreement by Intrinsic Dimension (%)',
  real_reliability_agreement='Real-Data Reliability and Pairwise Agreement',
- real_runtime='Real Runtime',
+ real_runtime='Runtime per Candidate',
  synthetic_outlier_types='Distributional and Structural Outlier Detection',
  current_generator_dimension_scan='Current Generator: MDS Dimension Scan',
  orthogonal_shift_dimension_scan='Orthogonal Shift: MDS Dimension Scan',
  widened_roc_variation='ROC-AUC Variation across the Gamma Grid',
  widened_roc_grid_edge='ROC-Best Gamma at Grid Boundary (%)',
- gamma64_diagnostics='Gamma 64: Score Degeneracy and Full-Box Rate',
+ gamma64_diagnostics='Gamma 64: Current Reliability and Degeneracy Checks',
+ gamma_profile_real_opposing='AUMVC versus ROC across gamma: ECG5000 and Shuttle',
  paired_bootstrap='Paired-Bootstrap ROC Gaps',
  gamma_selection_synthetic='Synthetic Gamma Selection Frequencies (%)',
  gamma_selection_ecg5000='ECG5000 Gamma Selection Frequencies (%)',
@@ -160,7 +176,7 @@ FIGURE_TITLES <- c(
  gamma_profile_fashion_mnist='Fashion-MNIST: Original-Grid AUMVC and ROC by Gamma',
  gamma_profile_shuttle='Shuttle: Original-Grid AUMVC and ROC by Gamma',
  gamma_thresholds_volumes='Mass Thresholds and Reference-Box Volumes',
- gamma4_choice_only='Gamma choice {0.015625, 0.25, 1, 4, 64}',
+ gamma4_choice_only='Archived widened-grid choices (before complete degeneracy screening)',
  gamma_choice_original_grid='Gamma choice {0.25, 0.5, 1, 2, 4}'
 )
 
@@ -516,14 +532,12 @@ with_png('gamma_choice_original_grid',11.2,7.4,{
 })
 
 with_png('synthetic_low_hit',8.9,3.9,{
- par(mar=c(5,5,3.0,1))
+ layout_panels(1,1,FIGURE_TITLES[['synthetic_low_hit']],NAMES,COLORS)
+ par(mar=c(5,5,.9,1))
  series <- lapply(seq_along(REPS),function(j) spec(NAMES[j],COLORS[j],
    vapply(c(80,200,400),function(d) lookup(cs,list(original_dim=d,representation=REPS[j]),'low_hit_pct'),numeric(1))))
- draw_bars(c('80','200','400'),series,main=FIGURE_TITLES[['synthetic_low_hit']],
+ draw_bars(c('80','200','400'),series,
            ylab='Low-hit mass levels (%)',xlabel='Ambient dimension d',ylim=106)
- par(xpd=NA)
- legend('top',inset=c(0,-.10),legend=NAMES,fill=COLORS,bty='n',horiz=TRUE,cex=.7)
- par(xpd=FALSE)
 })
 
 with_png('synthetic_pair_agreement',13.5,4.3,{
@@ -561,13 +575,18 @@ with_png('real_reliability_agreement',11.5,11.0,{
  }
 })
 
-with_png('real_runtime',10.5,4.0,{
- par(mar=c(5,5,2.8,1))
- series <- lapply(seq_along(REPS),function(j) spec(NAMES[j],COLORS[j],
-    vapply(DS[-1],function(ds) lookup(cr,list(dataset=ds,representation=REPS[j]),'runtime'),numeric(1))))
- draw_bars(unname(DSN[DS[-1]]),series,main=FIGURE_TITLES[['real_runtime']],
-           ylab='Logged seconds per candidate',fmt='%.2f')
- par(xpd=NA);legend('top',inset=c(0,-.08),legend=NAMES,fill=COLORS,horiz=TRUE,bty='n',cex=.7);par(xpd=FALSE)
+with_png('real_runtime',12.0,4.5,{
+ dims <- c(80,200,400)
+ synthetic_series <- lapply(seq_along(REPS),function(j) spec(NAMES[j],COLORS[j],
+   vapply(dims,function(d) lookup(cs,list(original_dim=d,representation=REPS[j]),'runtime'),numeric(1))))
+ real_series <- lapply(seq_along(REPS),function(j) spec(NAMES[j],COLORS[j],
+   vapply(DS[-1],function(ds) lookup(cr,list(dataset=ds,representation=REPS[j]),'runtime'),numeric(1))))
+ ymax <- max(1,1.17*max(cs$runtime,cr$runtime,na.rm=TRUE))
+ layout_panels(1,2,FIGURE_TITLES[['real_runtime']],NAMES,COLORS)
+ draw_bars(as.character(dims),synthetic_series,main='Synthetic',
+           ylab='Seconds per candidate',xlabel='Ambient dimension d',ylim=ymax,fmt='%.2f')
+ draw_bars(unname(DSN[DS[-1]]),real_series,main='Real datasets',
+           ylab='Seconds per candidate',ylim=ymax,fmt='%.2f')
 })
 
 with_png('synthetic_outlier_types',10.5,4.1,{
@@ -680,20 +699,6 @@ with_png('widened_roc_grid_edge',11.0,7.3,{
  }
 })
 
-with_png('gamma64_diagnostics',12.4,12.6,{
- layout_panels(4,2,FIGURE_TITLES[['gamma64_diagnostics']])
- for(ds in DS) {
-  vals <- function(key) vapply(REPS,function(rep) lookup(extremes,list(dataset=ds,representation=rep),key),numeric(1))
-  draw_bars(NAMES,list(spec('Numerically eligible','#8158AA',vals('old_reliable_pct')),
-    spec('Reference nearly constant','#C76252',vals('reference_constant_pct')),
-    spec('Evaluation nearly constant','#DAA34F',vals('eval_constant_pct'))),
-    paste(DSN[[ds]],': score checks'),'Fits (%)',104)
-  v1 <- vapply(REPS,function(rep) 100*lookup(mv64,list(dataset=ds,representation=rep),'full_box_rate'),numeric(1))
-  v2 <- vapply(REPS,function(rep) 100*lookup(mv64,list(dataset=ds,representation=rep),'reliable_rate'),numeric(1))
-  draw_bars(NAMES,list(spec('Full-box','#C76252',v1),spec('Valid after all checks','#258579',v2)),
-    paste(DSN[[ds]],': full-box'),'Fits (%)',104)
- }
-})
 
 with_png('1g_regret_default_random',11.8,7.5,{
   layout_panels(2,2,'ROC regret: AUMVC, default gamma = 1, random gamma (mean +/- run-level SE)',
@@ -884,13 +889,160 @@ if(!is.null(mass_folder)) {
 
 }
 
-required <- KEEP_FIGURES
+
+with_png('gamma_profile_real_opposing',11.4,7.3,{
+ layout_panels(2,2,FIGURE_TITLES[['gamma_profile_real_opposing']],
+   c('MDS','Isomap'),c('#316FA5','#188675'))
+ for(ds in c('ecg5000','shuttle')) for(metric in c('aumvc_normalized','roc_auc')) {
+   x <- R[R$dataset==ds & R$representation %in% c('mds','isomap'),,drop=FALSE]
+   a <- run_mean_se(x,metric,c('representation','gamma_scale'))
+   gammas <- sort(unique(num(a$gamma_scale)))
+   yy <- num(a$mean);ee <- num(a$se);ee[!is.finite(ee)] <- 0
+   limits <- range(c(yy-ee,yy+ee),finite=TRUE)
+   margin <- max(diff(limits)*.14,.0003)
+   plot(NA,NA,xlim=c(.65,length(gammas)+.35),ylim=limits+c(-margin,margin),
+        xaxt='n',xlab='Gamma scale (larger = narrower kernel)',
+        ylab=if(metric=='aumvc_normalized') 'Mean AUMVC (minimize)' else 'Mean ROC-AUC (maximize)',
+        bty='n')
+   abline(h=pretty(limits+c(-margin,margin)),col='#ececec')
+   axis(1,at=seq_along(gammas),labels=format(gammas,trim=TRUE))
+   for(j in seq_along(c('mds','isomap'))) {
+     rep <- c('mds','isomap')[j]
+     g <- a[a$representation==rep,,drop=FALSE]
+     g <- g[match(gammas,num(g$gamma_scale)),,drop=FALSE]
+     col <- c('#316FA5','#188675')[j]
+     lines(seq_along(gammas),num(g$mean),type='b',pch=15+j,col=col,lwd=1.9)
+     errors <- num(g$se);errors[!is.finite(errors)] <- 0
+     arrows(seq_along(gammas),num(g$mean)-errors,seq_along(gammas),num(g$mean)+errors,
+            angle=90,code=3,length=.028,col=col)
+   }
+   title(main=paste(DSN[[ds]],if(metric=='aumvc_normalized') 'AUMVC' else 'ROC-AUC'),
+         font.main=1,cex.main=.92)
+ }
+})
+
+current_diag_folder <- file.path(ROOT,'interpretation','diagnostics','widened_current')
+if(!file.exists(file.path(current_diag_folder,'gamma_candidate_diagnostics.csv')))
+  current_diag_folder <- file.path(ROOT,'interpretation','diagnostics','widened')
+current_gamma_path <- file.path(current_diag_folder,'gamma_candidate_diagnostics.csv')
+if(file.exists(current_gamma_path)) {
+  current <- read_csv(current_gamma_path)
+  require_cols(current,c('dataset','case_id','run','representation','gamma_scale',
+    'numerical','valid','full_box','reference_constant','evaluation_constant',
+    'threshold_collapsed','reference_collapsed'),current_gamma_path)
+  key_cols <- c('dataset','case_id','run','representation','gamma_scale')
+  if(anyDuplicated(case_id(current,key_cols))) stop('Duplicate gamma diagnostic candidate')
+  case_cols <- key_cols[-length(key_cols)]
+  complete <- group_rows(current,case_cols,function(g) {
+    data.frame(complete_grid=nrow(g)==5L &&
+      isTRUE(all.equal(sort(num(g$gamma_scale)),sort(WIDE_GAMMAS),tolerance=1e-12)))
+  })
+  if(any(!complete$complete_grid)) stop('Diagnostic contains incomplete widened gamma grid')
+  current64 <- current[abs(num(current$gamma_scale)-64)<1e-12,,drop=FALSE]
+  current64_tab <- group_rows(current64,c('dataset','representation'),function(g) {
+    data.frame(n_cases=nrow(g),n_runs=length(unique(g$run)),
+      numerical_pct=100*mean(num(g$numerical)==1),
+      valid_pct=100*mean(num(g$valid)==1),
+      reference_constant_pct=100*mean(num(g$reference_constant)==1),
+      evaluation_constant_pct=100*mean(num(g$evaluation_constant)==1),
+      threshold_collapsed_pct=100*mean(num(g$threshold_collapsed)==1,na.rm=TRUE),
+      reference_collapsed_pct=100*mean(num(g$reference_collapsed)==1,na.rm=TRUE),
+      full_box_pct=100*mean(num(g$full_box)==1))
+  })
+  table_out('gamma64_current_flag',current64_tab)
+  with_png('gamma64_diagnostics',12.5,11.6,{
+    layout_panels(4,2,FIGURE_TITLES[['gamma64_diagnostics']],
+      c('MC counting pass','Eligible after all checks','Reference constant',
+        'Evaluation constant','Full box'),
+      c('#8158AA','#258579','#C76252','#DAA34F','#BD6047'),height=.75)
+    for(ds in DS) {
+      rows <- current64_tab[current64_tab$dataset==ds,,drop=FALSE]
+      val <- function(col) vapply(REPS,function(rep) {
+        r <- rows[rows$representation==rep,,drop=FALSE]
+        if(nrow(r)!=1L) return(NA_real_)
+        num(r[[col]][1])
+      },numeric(1))
+      cases <- sum(rows$n_cases)
+      draw_bars(NAMES,list(
+        spec('MC counting pass','#8158AA',val('numerical_pct')),
+        spec('Eligible after all checks','#258579',val('valid_pct'))),
+        paste0(DSN[[ds]],' (',cases,' gamma-64 cases)'), 'Candidates (%)',104)
+      draw_bars(NAMES,list(
+        spec('Reference constant','#C76252',val('reference_constant_pct')),
+        spec('Evaluation constant','#DAA34F',val('evaluation_constant_pct')),
+        spec('Full box','#BD6047',val('full_box_pct'))),
+        paste(DSN[[ds]],'degeneracy'), 'Candidates (%)',104)
+    }
+  })
+  selection <- group_rows(current,case_cols,function(g) {
+    eligible <- g[num(g$valid)==1 & is.finite(num(g$aumvc)),,drop=FALSE]
+    status <- 'no_choice';selected_gamma <- NA_real_
+    if(nrow(eligible)>=2L) {
+      best <- min(num(eligible$aumvc))
+      tied <- abs(num(eligible$aumvc)-best)<=sqrt(.Machine$double.eps)*
+        pmax(1,abs(best),abs(num(eligible$aumvc)))
+      if(sum(tied)==1L) {
+        status <- 'selected'
+        selected_gamma <- num(eligible$gamma_scale[which(tied)])
+      }
+    }
+    data.frame(status=status,n_eligible=nrow(eligible),selected_gamma=selected_gamma)
+  })
+  screen <- group_rows(selection,c('dataset','representation'),function(g) {
+    result <- data.frame(n_cases=nrow(g),n_runs=length(unique(g$run)),
+      n_selected=sum(g$status=='selected'),n_no_choice=sum(g$status!='selected'))
+    for(k in WIDE_GAMMAS) result[[paste0('gamma_',format(k,scientific=FALSE))]] <-
+      100*sum(g$status=='selected' & abs(num(g$selected_gamma)-k)<1e-12)/nrow(g)
+    result
+  })
+  table_out('gamma_selection_current_flag',screen)
+  with_png('gamma_choice_current_flag',11.5,7.3,{
+    layout_panels(2,2,'Widened-grid gamma choices after all reliability checks',
+      c('1/64','0.25','1','4','64'),
+      c('#C9A27B','#B57743','#8F654D','#A66C3D','#C0946D'))
+    for(ds in DS) {
+      rows <- screen[screen$dataset==ds,,drop=FALSE]
+      series <- lapply(seq_along(WIDE_GAMMAS),function(i) {
+        k <- WIDE_GAMMAS[i];column <- paste0('gamma_',format(k,scientific=FALSE))
+        vals <- vapply(REPS,function(rep) {
+          a <- rows[rows$representation==rep,,drop=FALSE]
+          if(nrow(a)!=1L) return(NA_real_)
+          num(a[[column]][1])
+        },numeric(1))
+        spec(c('1/64','0.25','1','4','64')[i],
+             c('#C9A27B','#B57743','#8F654D','#A66C3D','#C0946D')[i],vals)
+      })
+      draw_bars(NAMES,series,paste0(DSN[[ds]],' (',sum(rows$n_cases),
+        ' cases; no-choice excluded from bars)'), 'All cases selecting gamma (%)',104)
+    }
+  })
+}
+
+box_file <- file.path(current_diag_folder,'reference_box_bounds.csv')
+if(file.exists(box_file)) {
+  bounds <- read_csv(box_file)
+  require_cols(bounds,c('dataset','case_id','run','representation','coordinate',
+                        'lower','upper','box_width','reference_iqr'),box_file)
+  table_out('reference_box_bounds',bounds)
+}
+
+shuttle_box_file <- file.path(ROOT,'interpretation','diagnostics','shuttle_reference_box_scan.csv')
+if(file.exists(shuttle_box_file)) {
+  box_scan <- read_csv(shuttle_box_file)
+  require_cols(box_scan,c('dataset','run','q','coordinate','lower','upper','width','width_to_iqr'),shuttle_box_file)
+  table_out('shuttle_reference_box_scan',box_scan)
+}
+
+required <- if(file.exists(current_gamma_path)) KEEP_FIGURES else
+  setdiff(KEEP_FIGURES,c('gamma64_diagnostics','gamma_choice_current_flag'))
 
 missing <- setdiff(required,FIGURE_WRITTEN)
 
 if(length(missing)) warning('Missing historical Python figures: ',paste(missing,collapse=', '))
 
-missing_tables <- setdiff(KEEP_TABLES,TABLE_WRITTEN)
+optional_tables <- c('gamma64_current_flag','gamma_selection_current_flag',
+ 'reference_box_bounds','shuttle_reference_box_scan')
+missing_tables <- setdiff(setdiff(KEEP_TABLES,optional_tables),TABLE_WRITTEN)
 
 if(length(missing_tables)) warning('Missing historical tables (check optional diagnostics): ',
                                    paste(missing_tables,collapse=', '))

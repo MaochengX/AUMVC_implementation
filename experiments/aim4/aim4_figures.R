@@ -223,8 +223,8 @@ if(sum(boston$selected)!=1L || sum(gauss$selected)!=1L || nrow(compare)!=1L ||
    abs(gauss$sigma[gauss$selected]-compare$sigma)>1e-8 ||
    !isTRUE(boston$valid_calibration[boston$selected]) ||
    !isTRUE(gauss$valid_calibration[gauss$selected]) ||
-   which.min(boston$mv_area)!=which(boston$selected) ||
-   which.min(gauss$mv_area)!=which(gauss$selected))
+   which.min(replace(boston$mv_area,!boston$valid_calibration,Inf))!=which(boston$selected) ||
+   which.min(replace(gauss$mv_area,!gauss$valid_calibration,Inf))!=which(gauss$selected))
 
   stop('Reproduction selected bandwidth/set comparison mismatch',call.=FALSE)
 
@@ -255,17 +255,28 @@ with_png <- function(name,w,h,code) {
   invisible(name)
 }
 
-header <- function(title,leg=NULL,cols=NULL) {
-  par(mar=c(0,0,0,0));plot.new();plot.window(c(0,1),c(0,1))
-  text(.5,.75,title,cex=1.04)
-  if(!is.null(leg)) legend('center',legend=leg,fill=cols,horiz=TRUE,
-     bty='n',cex=.81,x.intersp=.66,y.intersp=.65)
+header <- function(title,leg=NULL,cols=NULL,cex=1.0) {
+  par(mar=c(0,0,0,0));plot.new()
+  plot.window(c(0,1),c(0,1),xaxs='i',yaxs='i')
+  base_size <- par('ps') * par('cex')
+  title_cex <- min(9*cex/base_size, .94/max(strwidth(title,cex=1),.Machine$double.eps))
+  text(.5,if(is.null(leg)) .5 else .77,title,cex=title_cex,font=1)
+  if(!is.null(leg)) {
+    legend_cex <- 8/base_size
+    dims <- legend(.5,.27,legend=leg,fill=cols,horiz=TRUE,xjust=.5,yjust=.5,
+      bty='n',cex=legend_cex,x.intersp=.65,y.intersp=.65,plot=FALSE)
+    if(dims$rect$w>.94) legend_cex <- legend_cex*.94/dims$rect$w
+    legend(.5,.27,legend=leg,fill=cols,horiz=TRUE,xjust=.5,yjust=.5,
+      bty='n',cex=legend_cex,x.intersp=.65,y.intersp=.65)
+  }
 }
 
 panels <- function(nrow,ncol,title,leg=NULL,cols=NULL,head_height=.65) {
-  top <- matrix(1L,nrow=1,ncol=ncol)
-  main <- matrix(seq_len(nrow*ncol)+1L,nrow=nrow,ncol=ncol,byrow=TRUE)
-  layout(rbind(top,main),heights=c(head_height,rep(4,nrow)))
+  head <- matrix(1L,nrow=1,ncol=ncol)
+  content <- matrix(seq_len(nrow*ncol)+1L,nrow=nrow,ncol=ncol,byrow=TRUE)
+  header_inches <- max(if(is.null(leg)) .30 else .56,
+                       dev.size('in')[2]*head_height/(head_height+4*nrow))
+  layout(rbind(head,content),heights=c(lcm(2.54*header_inches),rep(1,nrow)))
   header(title,leg,cols)
   par(mar=c(4.1,4.6,2.25,.9),las=1)
 }
@@ -484,4 +495,172 @@ if(Sys.getenv('AIM4_SET_OVERLAY','1')!='0') {
             'Tables still report the archived true mass and symmetric difference. ',
             'Run from repository root to reconstruct the selected set.')
   }
+}
+
+
+oc <- candidates[['ocsvm_ecg5000']]
+os <- runs[['ocsvm_ecg5000']]
+common_grid <- sort(unique(oc$parameter[oc$parameter <= 16]))
+common_rows <- oc[oc$parameter %in% common_grid,,drop=FALSE]
+consistent <- tapply(common_rows$reliable,common_rows$run,all)
+paired_ids <- as.integer(names(consistent)[!is.na(consistent) & consistent])
+if(length(paired_ids)<20L) stop('Not enough runs with all OCSVM gamma 1-16 candidates reliable')
+common_rows <- common_rows[common_rows$run %in% paired_ids,,drop=FALSE]
+if(any(as.integer(table(common_rows$run)) != length(common_grid)))
+  stop('Incomplete common-run OCSVM grid')
+common_summary <- do.call(rbind,lapply(common_grid,function(gamma) {
+  a <- common_rows[common_rows$parameter==gamma,,drop=FALSE]
+  a <- a[order(a$run),,drop=FALSE]
+  reference <- common_rows[common_rows$parameter==4,,drop=FALSE]
+  reference <- reference[match(a$run,reference$run),,drop=FALSE]
+  if(anyNA(reference$run)) stop('Missing paired gamma-4 reference')
+  delta <- a$aumvc-reference$aumvc
+  mc_se <- abs(a$aumvc)*a$relative_mc_se
+  data.frame(gamma_scale=gamma,n_runs=nrow(a),
+    mean_aumvc=mean_ok(a$aumvc),run_se_aumvc=se_ok(a$aumvc),
+    mean_mc_se=mean_ok(mc_se),mean_roc=mean_ok(a$validation_roc),
+    run_se_roc=se_ok(a$validation_roc),mean_pr=mean_ok(a$validation_pr),
+    delta_vs_gamma4=mean_ok(delta),delta_run_se=se_ok(delta),
+    pct_delta_within_individual_mc_se=100*mean(abs(delta)<=pmax(mc_se,
+      abs(reference$aumvc)*reference$relative_mc_se)))
+}))
+write_table('tuning_ocsvm_common_run_profile',common_summary)
+reliability <- do.call(rbind,lapply(sort(unique(oc$parameter)),function(gamma) {
+ a <- oc[oc$parameter==gamma,,drop=FALSE]
+ data.frame(gamma_scale=gamma,n_runs=nrow(a),n_reliable=sum(a$reliable),
+            reliable_pct=100*mean(a$reliable),
+            n_roc_chosen=sum(os$roc_label_choice==gamma),
+            roc_chosen_pct=100*mean(os$roc_label_choice==gamma))
+}))
+last_reliable <- vapply(split(oc,oc$run),function(g) {
+ z <- g$parameter[g$reliable]
+ if(length(z)) max(z) else NA_real_
+},numeric(1))
+valid_choice <- os$selection_status=='selected'
+last_for_selected <- last_reliable[match(as.character(os$run[valid_choice]),names(last_reliable))]
+if(anyNA(last_for_selected)) stop('Missing largest reliable gamma in successful selections')
+boundary <- data.frame(n_runs=nrow(os),n_selected=sum(valid_choice),
+  n_choice_largest_reliable=sum(os$aumvc_choice[valid_choice]==last_for_selected),
+  pct_choice_largest_reliable=100*mean(os$aumvc_choice[valid_choice]==last_for_selected),
+  n_all_gamma1_to16_reliable=length(paired_ids),
+  pct_roc_select_gamma1=100*mean(os$roc_label_choice==1),
+  pct_roc_select_gamma1_given_valid=100*mean(os$roc_label_choice[valid_choice]==1))
+write_table('tuning_ocsvm_reliability_by_gamma',reliability)
+write_table('tuning_ocsvm_selection_boundary',boundary)
+
+with_png('tuning_ocsvm_common_run_profile',13.4,5.0,{
+ panels(1,3,paste0('OCSVM / ECG5000: paired gamma profiles (n=',length(paired_ids),
+                   ' runs with all gamma 1-16 reliable)'))
+ for(metric in c('AUMVC','ROC','Reliability')) {
+  x <- if(metric=='Reliability') reliability$gamma_scale else common_summary$gamma_scale
+  y <- if(metric=='AUMVC') common_summary$mean_aumvc else
+       if(metric=='ROC') common_summary$mean_roc else reliability$reliable_pct
+  e <- if(metric=='AUMVC') common_summary$run_se_aumvc else
+       if(metric=='ROC') common_summary$run_se_roc else rep(0,length(y))
+  col <- if(metric=='AUMVC') PAL[['AUMVC']] else PAL[['ROC']]
+  pad <- max(diff(range(y))*.13,if(metric=='AUMVC') .0008 else .01)
+  ylim <- if(metric=='Reliability') c(0,105) else range(c(y-e,y+e))+c(-pad,pad)
+  plot(x,y,type='b',pch=19,col=col,lwd=2,ylim=ylim,
+       xaxt='n',xlab='Gamma scale',ylab=if(metric=='AUMVC') 'Mean AUMVC (lower better)' else
+                  if(metric=='ROC') 'Validation ROC-AUC (higher better)' else 'Eligible fits (%)',bty='n')
+  abline(h=pretty(ylim),col='#ededed')
+  axis(1,at=x,labels=format(x,trim=TRUE),cex.axis=.72)
+  if(metric!='Reliability') {
+    arrows(x,y-e,x,y+e,angle=90,code=3,length=.035,col=col)
+    if(metric=='AUMVC') {
+      arrows(x,y-common_summary$mean_mc_se,x,y+common_summary$mean_mc_se,
+             angle=90,code=3,length=.055,col='#C98345',lwd=2)
+      legend('topright',c('Run-level SE','Typical individual MC SE'),
+             col=c(col,'#C98345'),lty=1,bty='n',cex=.69)
+    }
+  }
+  title(main=metric,font.main=1,cex.main=.9)
+ }
+})
+
+boston_seeds <- file.path(root,'reproduction','boston','seed_stability.csv')
+if(file.exists(boston_seeds)) {
+ b <- read_file(boston_seeds)
+ need(b,c('seed','selected_sigma','selected_mv_area','n_valid'),'Boston seed check')
+ write_table('reproduction_boston_seed_stability',b)
+ with_png('reproduction_boston_seed_stability',8.2,4.0,{
+   par(mar=c(4.3,4.5,2.5,.8))
+   y <- b$selected_sigma
+   plot(seq_along(y),y,pch=19,col=PAL[['ROC']],cex=1.4,
+        xaxt='n',xlab='Reproduction seed',ylab='Selected bandwidth sigma',
+        ylim=range(c(y,.2852,.4228))+c(-.09,.09),bty='n')
+   abline(h=pretty(range(c(y,.2852,.4228))),col='#ededed')
+   axis(1,at=seq_along(y),labels=b$seed)
+   abline(h=.42,lty=2,col='#777777')
+   text(seq_along(y),y+.025,sprintf('%.4f',y),cex=.8)
+   title(main='Boston: selected bandwidth across independent seeds',font.main=1)
+ })
+}
+
+lof_cluster_file <- file.path(root,'lof_cluster_check','ecg5000','paired_test_scores.csv')
+if(file.exists(lof_cluster_file)) {
+ z <- read_file(lof_cluster_file)
+ need(z,c('run','k','training','test_roc','test_pr','n_train','n_train_anomalies'),
+      'LOF anomaly-free training check')
+ if(length(unique(z$run))<20L) stop('LOF cluster check needs at least 20 paired runs')
+ if(anyDuplicated(paste(z$run,z$k,z$training))) stop('Duplicate LOF cluster case')
+ original <- z[z$training=='contaminated',,drop=FALSE]
+ clean <- z[z$training=='normal_only',,drop=FALSE]
+ clean <- clean[match(paste(original$run,original$k),paste(clean$run,clean$k)),,drop=FALSE]
+ if(nrow(original)!=nrow(clean) || anyNA(clean$test_roc)) stop('Unpaired LOF training comparison')
+ paired <- data.frame(run=original$run,k=original$k,
+   roc_contaminated=original$test_roc,roc_normal_only=clean$test_roc,
+   paired_roc_gain=clean$test_roc-original$test_roc,
+   pr_contaminated=original$test_pr,pr_normal_only=clean$test_pr,
+   n_train=original$n_train,n_train_anomalies=original$n_train_anomalies)
+ cluster_summary <- do.call(rbind,lapply(sort(unique(paired$k)),function(k) {
+   d <- paired[paired$k==k,,drop=FALSE]
+   data.frame(k=k,n_runs=nrow(d),mean_roc_contaminated=mean_ok(d$roc_contaminated),
+     mean_roc_normal_only=mean_ok(d$roc_normal_only),
+     mean_roc_gain=mean_ok(d$paired_roc_gain),gain_se=se_ok(d$paired_roc_gain),
+     mean_train_contamination_pct=100*mean(d$n_train_anomalies/d$n_train))
+ }))
+ write_table('tuning_lof_cluster_check',cluster_summary)
+ with_png('tuning_lof_cluster_check',9.2,4.6,{
+   par(mar=c(4.3,4.8,2.4,1))
+   x <- cluster_summary$k
+   plot(x,cluster_summary$mean_roc_contaminated,type='b',lwd=2,pch=19,
+     col=PAL[['AUMVC']],ylim=c(0,1),xlab='LOF k',ylab='Mean test ROC-AUC',bty='n')
+   abline(h=seq(0,1,.2),col='#ededed');abline(h=.5,lty=3,col='#777777')
+   lines(x,cluster_summary$mean_roc_normal_only,type='b',lwd=2,pch=17,col=PAL[['ROC']])
+   legend('bottomright',c('Contaminated training','Normal-only training'),
+     col=c(PAL[['AUMVC']],PAL[['ROC']]),lty=1,pch=c(19,17),bty='n')
+   title(main=paste0('ECG5000 LOF: same runs and test sets (n=',
+                     length(unique(paired$run)),')'),font.main=1)
+ })
+}
+
+lof_ext_file <- file.path(root,'lof_extended_tune','ecg5000','candidates.csv')
+if(file.exists(lof_ext_file)) {
+ z <- read_file(lof_ext_file)
+ need(z,c('run','parameter','validation_roc','test_roc','aumvc','reliable'),
+      'Extended LOF results')
+ if(length(unique(z$run))<20L) stop('Extended LOF experiment needs at least 20 runs')
+ if(anyDuplicated(paste(z$run,z$parameter))) stop('Duplicate extended LOF candidates')
+ ext <- do.call(rbind,lapply(sort(unique(z$parameter)),function(k) {
+   a <- z[z$parameter==k,,drop=FALSE]
+   data.frame(k=k,n_runs=nrow(a),validation_roc=mean_ok(a$validation_roc),
+     validation_roc_se=se_ok(a$validation_roc),test_roc=mean_ok(a$test_roc),
+     reliable_pct=100*mean(a$reliable))
+ }))
+ if(!all(c(40,50,60,80) %in% ext$k)) stop('Extended LOF grid missing new values')
+ write_table('tuning_lof_extended_roc',ext)
+ with_png('tuning_lof_extended_roc',8.8,4.5,{
+   par(mar=c(4.3,4.7,2.5,1))
+   plot(ext$k,ext$validation_roc,type='b',pch=19,lwd=2,col=PAL[['ROC']],
+     ylim=range(c(ext$validation_roc-ext$validation_roc_se,
+                  ext$validation_roc+ext$validation_roc_se)),
+     xlab='LOF k',ylab='Validation ROC-AUC (mean +/- run SE)',bty='n')
+   abline(h=pretty(par('usr')[3:4]),col='#ededed')
+   abline(v=40,lty=2,col='#888888')
+   arrows(ext$k,ext$validation_roc-ext$validation_roc_se,
+     ext$k,ext$validation_roc+ext$validation_roc_se,
+     angle=90,code=3,length=.03,col=PAL[['ROC']])
+   title(main='ECG5000 LOF: ROC beyond the former k = 40 boundary',font.main=1)
+ })
 }
