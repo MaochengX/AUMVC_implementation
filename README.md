@@ -2,19 +2,41 @@
 
 ## Overview
 
-This repository implements and validates Mass-Volume (MV) curves and AUMVC in R for label-free evaluation of outlier detectors. Its main focus is how high dimensionality affects Monte Carlo volume estimation and whether computing AUMVC in manifold-embedding spaces improves its reliability.
+This repository implements and validates Mass-Volume (MV) curves and AUMVC in R for label-free evaluation and tuning of outlier detectors. It studies how high dimensionality affects Monte Carlo volume estimation and whether computing AUMVC in manifold-embedding spaces improves its reliability.
 
 ## Experiments
 
 - **Aim 1 — AUMVC Implementation in R:** Implement AUMVC with sanity checks and validate it against `christian-oleary/emmv`.
 - **Aim 2 — Validation against Labels:** Compare AUMVC rankings of OCSVM, LOF, and Isolation Forest with ROC-AUC and PR-AUC.
-- **Aim 3 — Dimensionality Robustness:** Study AUMVC's reliability and performance when ambient dimension increases by experimenting in ambient, Goix feature subsampling, MDS, and Isomap spaces.
+- **Aim 3 — High-dimensional Analysis:** Study numerical reliability, pairwise ranking agreement, runtime, embedding dimension for outlier detection, and bandwidth preference in ambient, Goix feature subsampling, MDS, and Isomap spaces.
+- **Aim 4 — Label-free Hyperparameter Tuning:** Reproduce calibrated OCSVM bandwidth selection, tune OCSVM and LOF, and evaluate bandwidth-selection regret.
 
-The AUMVC implementation is in `aumvc/`. Experiments and explanations are in `experiments/aim1/`, `experiments/aim2/`, `experiments/aim3/`, and `experiments/aim4/` (see each aim's `results.md`).
+## Repository structure
+
+- `aumvc/` — MV and EM implementations and Monte Carlo implementations.
+- `detectors/` — OCSVM, LOF, Isolation Forest, and detector validation.
+- `dataset/` — the collection of real datasets
+- `experiments/aim1/` to `experiments/aim4/` — experimental scripts, settings, and saved outputs.
+
+## Computing environment
+
+The recorded environment is:
+
+- R 4.3.2 (2023-10-31), `aarch64-apple-darwin20` (64-bit).
+- macOS Sonoma 14.6.1.
+- Apple M1 Pro, 10 CPU cores, 16 GB RAM.
+- Default R matrix products and BLAS; LAPACK 3.11.0.
 
 ## Dependencies
 
-Requires **R**. External R packages: `e1071`, `dbscan`, `isotree`, `vegan`, `manifun`, `future`, `future.apply`, and `pak`.
+The following external R packages are used by the implementation and experiments. Versions are from the recorded environment:
+
+- `e1071` (1.7-14), `dbscan` (1.2.2), `isotree` (0.6.1-4): outlier detectors.
+- `vegan` (2.7-1), `manifun` (0.1.0): manifold embedding.
+- `future` (1.40.0), `future.apply` (1.11.3): parallel execution.
+- `pak` (0.11.1): installation of `manifun`.
+
+The standard R packages used by the scripts are included with R.
 
 Install `manifun` from [HerrMo/manifun](https://github.com/HerrMo/manifun).
 
@@ -25,25 +47,16 @@ Rscript -e 'install.packages(c("e1071", "dbscan", "isotree", "vegan", "future", 
 Rscript experiments/install_manifun.R
 ```
 
+Python is required only for the Python reference validation in Aim 1. Use a project-local virtual environment (`.venv`) and install the dependencies in `requirements.txt`. See [Aim 1](experiments/aim1/README.md) for the setup commands. The validation script uses only this environment and does not install packages automatically.
+
 ## Run
 
-Run from the repository root:
+Run all commands from the repository root. See the README for each aim for the full execution commands, data inputs, settings, and output variables:
 
-```bash
-# Aim 1
-Rscript experiments/aim1/reference_validation.R
-Rscript experiments/aim1/one_cluster.R
-Rscript experiments/aim1/two_clusters.R
-Rscript experiments/aim1/python_validation.R
+- [Aim 1](experiments/aim1/README.md)
+- [Aim 2](experiments/aim2/README.md)
+- [Aim 3](experiments/aim3/README.md)
+- [Aim 4](experiments/aim4/README.md)
 
-# Aim 2
-Rscript experiments/aim2/synthetic.R
-Rscript experiments/aim2/real_experiment.R
 
-# Aim 3
-Rscript experiments/aim3/synthetic_experiment.R
-Rscript experiments/aim3/real_experiment.R
-Rscript experiments/aim3/pareto_analysis.R
-```
-
-For details, see each aim's `results.md`.
+**Saved results:** Keep the existing results and visualization directories to preserve the thesis version (some re-run may lead to slightly difference in details). Some scripts overwrite existing files; run new experiments or regenerate visualizations in a separate copy of the repository. The aim-specific READMEs describe the output paths and inputs.

@@ -2,38 +2,57 @@
 
 Aim 1 checks the R implementation of AUMVC using simple low-dimensional examples and an independent Python reference. Run the following commands from the repository root.
 
-## 1. Reference checks
+The experimental results and their interpretation are available in [Aim 1 Results](aim1_results.pdf).
 
-```bash
-Rscript experiments/aim1/reference_validation.R
-```
-
-Checks score-direction consistency and confirms that OCSVM, LOF, and Isolation Forest return valid scores. Prints `AUMVC and detector reference validation passed.` when all checks succeed.
-
-## 2. One-cluster example
+## 1. One-cluster example
 
 ```bash
 Rscript experiments/aim1/one_cluster.R
 ```
 
-Evaluates AUMVC on a 2D single-cluster dataset with two generated anomalies. Prints a one-row table with `AUMVC` and its Monte Carlo standard error (`MC_SE`).
+Evaluates AUMVC on a 2D one-cluster dataset with two generated anomalies. Prints raw `AUMVC` and its Monte Carlo standard error (`MC_SE`).
 
-## 3. Two-cluster example
+## 2. Two-cluster example
 
 ```bash
 Rscript experiments/aim1/two_clusters.R
 ```
 
-Evaluates AUMVC on a 2D two-cluster dataset. Prints `AUMVC`, `MC_SE`, and `Score-direction test passed` if normality and anomaly score conventions agree.
+Evaluates AUMVC on a 2D two-cluster dataset and checks the consistency of the normality and anomaly score conventions.
 
-## 4. Python reference validation
+## 3. Python reference validation
+
+Compares the R implementation with **`christian-oleary/emmv` (`emmv==0.0.4`)** using one-cluster, two-cluster, and elliptical Gaussian cases.
+
+Create a virtual environment and install the Python dependencies once from the repository root. Python 3.11 or 3.12 is recommended for the NumPy version range in `requirements.txt`.
+
+macOS/Linux:
 
 ```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 Rscript experiments/aim1/python_validation.R
 ```
 
-Compares the R implementation with **`christian-oleary/emmv` (`emmv==0.0.4`)**. The comparison uses three 2D/3D datasets and prints the R and Python AUMVC values, their differences, and a `passed` flag for each case.
+Windows (PowerShell):
 
-**Python is required**, but no separate Python environment or manual Python command is needed. The R script finds `python3` (or `python`) and runs the reference comparison itself; it checks for `emmv==0.0.4` and installs it using that Python installation's `pip` if necessary.
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Rscript experiments/aim1/python_validation.R
+```
 
-**Outputs:** All four scripts print to the terminal.
+
+## 4. Settings and output variables
+
+The sanity-check settings are in `settings.R`: `seed`, `n_reference` (100000), `n_mc_repetitions` (1), and `aumvc_alpha_grid` (0.9 to 0.999, spacing 0.0001). The sample sizes and Gaussian parameters are in `one_cluster` and `two_clusters`.
+
+The Python validation settings are in `python_validation.R`. The tolerance is `1e-10`.
+
+- `r_aumvc`, `python_aumvc`: raw AUMVC from the two implementations.
+- `curve_difference`: maximum absolute MV-curve difference.
+- `aumvc_difference`, `normalized_difference`: absolute AUMVC differences before and after box-volume normalization.
+- `direction_difference`: maximum absolute difference in MV-curve volumes and raw AUMVC between score orientations.
+- `passed`: whether the differences meet the numerical tolerance.
+
+**Outputs:** All three scripts print to the terminal. They do not save result CSVs.

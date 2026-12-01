@@ -2,15 +2,15 @@
 
 Aim 2 checks whether AUMVC agrees with ROC-AUC and PR-AUC when comparing One-Class SVM, Local Outlier Factor, and Isolation Forest. Run the commands from the repository root.
 
+The experimental results and their interpretation are available in [Aim 2 Results](aim2_results.pdf).
+
 ## 1. Synthetic experiment
 
 ```bash
 Rscript experiments/aim2/synthetic.R
 ```
 
-Generates one 2D dataset with a central normal cluster and anomalies in a surrounding ring. After evaluation, prints results for each dataset and an overall agreement summary, and saves:
-
-`experiments/aim2/result/synthetic/expN/synthetic_results.csv`
+Generates a 2D dataset with a central normal cluster and anomalies in a surrounding ring. Saves `experiments/aim2/result/synthetic/expN/synthetic_results.csv`.
 
 ## 2. Real-data experiment
 
@@ -18,57 +18,50 @@ Generates one 2D dataset with a central normal cluster and anomalies in a surrou
 Rscript experiments/aim2/real_experiment.R
 ```
 
-Evaluates Adult, HTTP, Pima, SMTP, and Wilt (as selected in `experiments/aim2/settings.R`). Prints results for each dataset and an overall agreement summary, and saves:
+Evaluates Adult, HTTP, Pima, SMTP, and Wilt (selected in `settings.R`). Saves `experiments/aim2/result/real/expN/real_results.csv`.
 
-`experiments/aim2/result/real/expN/real_results.csv`
+The data paths used by `real_data.R` are:
 
-Each execution creates a new `expN` folder, preserving previous results. The default is **50 runs per dataset**.
+- `dataset/adult/adult.data` and `adult.test`: six numerical features; income above 50K is anomalous.
+- `dataset/http/http.csv`, `dataset/pima/pima.csv`, `dataset/smtp/smtp.csv`: feature columns and binary `label` column (1 for anomalies).
+- `dataset/wilt/training.csv` and `testing.csv`: five numerical features; class `w` is anomalous.
 
-## 3. Evaluation and Comparison 
+**Saving behavior:** Each execution creates a new `expN` folder, preserving previous results.
 
-Each run uses separate data splits for detector training, construction of the Monte Carlo reference box, AUMVC evaluation, and label-based evaluation. Features are standardized. Labels are used in ROC-AUC/PR-AUC; **labels are not used to calculate AUMVC**.
+## 3. Settings and evaluation
 
-By default, each run uses 100,000 Monte Carlo reference points, one MC repetition, mass levels from 0.9 to 0.999, and a maximum anomaly fraction of 10% (see `settings.R`).
+Configurations are in `experiments/aim2/settings.R`.
 
-For each detector, lower AUMVC is better, while higher ROC-AUC and PR-AUC are better. The agreement calculation compares **pairs of detectors** only when ROC-AUC and PR-AUC agree with each other.
+- `n_runs`: 50 runs per dataset.
+- `max_anomaly_fraction`: maximum real-data anomaly proportion (0.10).
+- `split_fractions`: 0.40, 0.20, 0.20, 0.20 for detector fitting, reference-box construction, AUMVC evaluation, and label evaluation.
+- `split_maximums`: respective sample-size caps of 10000, 20000, 20000, 50000. Excess observations are redistributed where capacity remains.
+- `n_reference`, `n_mc_repetitions`, `aumvc_alpha_grid`: 100000 reference points, one repetition, and mass levels from 0.9 to 0.999 with spacing 0.0001.
+- `detectors`: OCSVM (`nu = 0.5`, `gamma = 1 / detector_dim`), LOF (`k = 20`), and Isolation Forest (100 trees, subsample size at most 256).
+- `minimum_hit_count`, `maximum_relative_mc_se`: 10 and 0.10 for the reliability count.
+- `confidence_level`: 0.95 for the paired Monte Carlo confidence interval.
 
-## 4. The CSV results
+The `strict` comparison uses AUMVC directly; `uncertainty_aware` excludes pairs whose paired confidence interval contains zero or has non-finite bounds.
 
-The CSV contains five rows each dataset: **detector rows** (three per dataset) followed by **comparison rows** (two per dataset). Empty cells are intentional: the two row types report different information.
+## 4. Output variables
 
-### Detector rows
+The CSV contains three detector rows and two comparison rows per dataset. Empty cells correspond to variables not applicable to that row type.
 
-| Column | Meaning |
-|---|---|
-| `dataset` | Dataset name and total number of runs, e.g. `Synthetic - 5 runs`. |
-| `detector` | `OCSVM`, `LOF`, or `Isolation_Forest`. |
-| `AUMVC` | Mean raw AUMVC ± standard deviation; smaller is better. |
-| `AUMVC_normalized` | Mean AUMVC divided by the reference-box volume ± standard deviation. Removes the overall box-volume scale; smaller is better. |
-| `AUMVC_normalized_MC_SE` | Mean of the Monte Carlo standard errors of normalized AUMVC. Smaller means less MC sampling uncertainty. |
-| `AUMVC_relative_MC_SE` | Mean of `normalized MC SE / normalized AUMVC` across runs; measures MC uncertainty relative to the estimate. |
-| `minimum_hit_count` | The smallest number of sampled reference points inside an estimated level set. Low counts indicate poorly resolved volumes. |
-| `reliable_runs` | Number of runs meeting both thresholds: `minimum_hit_count >= 10` and `AUMVC_relative_MC_SE <= 0.10`. It doesn't affect agreement calculations. |
-| `ROC_AUC` | Mean ROC-AUC ± standard deviation; higher is better. |
-| `PR_AUC` | Mean precision–recall AUC ± standard deviation; higher is better. |
+**Detector rows:**
 
+- `AUMVC`, `AUMVC_normalized`: mean raw and box-normalized AUMVC, with standard deviations across runs.
+- `AUMVC_normalized_MC_SE`, `AUMVC_relative_MC_SE`: mean Monte Carlo SE and mean relative Monte Carlo SE of normalized AUMVC.
+- `minimum_hit_count`: minimum reference hit count across mass levels and runs.
+- `reliable_runs`: number of runs passing the hit-count and relative SE thresholds; not used to filter the ranking comparisons.
+- `ROC_AUC`, `PR_AUC`: mean label-based criteria with standard deviations across runs.
 
-### Comparison rows
+**Comparison rows:**
 
-| Column | Meaning |
-|---|---|
-| `comparison` | `strict` or `uncertainty_aware` (defined below). |
-| `metric` | Always `ROC/PR consensus`: ROC-AUC and PR-AUC must prefer the same detector in a pair. |
-| `matching_pairs` | Number of eligible detector pairs where AUMVC chooses the same winner as ROC/PR consensus. |
-| `compared_pairs` | Number of eligible pairs actually compared. A pair is excluded if ROC-AUC and PR-AUC disagree or tie; `uncertainty_aware` also excludes unresolved AUMVC differences. |
-| `total_pairs` | All possible detector-pair comparisons: **3 pairs × number of runs** per dataset. With 5 runs, this is 15. |
-| `percentage` | `100 × matching_pairs / compared_pairs`. Blank when no pairs can be compared. |
+- `comparison`: `strict` or `uncertainty_aware`.
+- `metric`: `ROC/PR consensus`.
+- `matching_pairs`: number of compared pairs with matching AUMVC and ROC/PR preferences.
+- `compared_pairs`: number of pairs eligible for the comparison.
+- `total_pairs`: three possible detector pairs per run.
+- `percentage`: `100 * matching_pairs / compared_pairs`.
 
-**Strict:** Compares the AUMVC values directly. An exact tie produces no AUMVC winner.
-
-**Uncertainty-aware:** Compares AUMVC using a **paired 95% Monte Carlo confidence interval** for the difference between two detectors (based on their shared reference-point contributions). If the interval includes zero, that pair is not counted. Thus, `compared_pairs` can be smaller than under `strict`.
-
-**Example:** `matching_pairs = 11`, `compared_pairs = 13`, `total_pairs = 15` gives **84.62% agreement**. Then, it means 2 pairs have no ROC/PR consensus; among the 13 eligible pairs, AUMVC matches 11 pairs comparison.
-
-For real data, the final `TOTAL ...` rows **sum the pair counts across datasets**, then recompute the percentage. They do not average dataset percentages.
-
-**Outputs:** Both scripts print to the terminal and save one CSV each.
+The `TOTAL` rows for real data sum pair counts across datasets before calculating the percentage.
